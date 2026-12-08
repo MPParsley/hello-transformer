@@ -232,12 +232,25 @@ class HelloTransformer {
    * @returns {number[][]}  T×T matrix of attention probabilities.
    */
   attentionWeights(tokenIds, layer = 0, head = 0) {
+    return this.attentionDetails(tokenIds, layer, head).weights;
+  }
+
+  /**
+   * Expose every intermediate of one attention head, for teaching.
+   *
+   * Runs the model up to `layer` and returns, for the requested head:
+   *   Q, K, V   T × headDim   query / key / value vectors per position
+   *   scores    T × T         q_i · k_j / √headDim  (−Infinity where masked)
+   *   weights   T × T         softmax(scores) row-wise — the attention pattern
+   *   out       T × headDim   Σ_j weights[i][j] · v_j  — what the head outputs
+   */
+  attentionDetails(tokenIds, layer = 0, head = 0) {
     const T = tokenIds.length;
     const { d_model: D, n_heads: H } = this.config;
     const headDim = D / H;
+    const scale = Math.sqrt(headDim);
     const p = this.p;
 
-    // We only need one forward pass up to the requested layer.
     let h = tokenIds.map((id, pos) =>
       this._add(p["embed.weight"][id], p["pos_embed.weight"][pos])
     );
@@ -253,14 +266,10 @@ class HelloTransformer {
       const K = qkvProj.map(x => x.slice(D, 2 * D));
       const V = qkvProj.map(x => x.slice(2 * D));
 
-      const s = head * headDim, e = s + headDim;
-      const scale = Math.sqrt(headDim);
-
       const attnOut = Array.from({ length: T }, () => new Float32Array(D));
       const outW = p[`${pfx}.attn.out_proj.weight`];
+      let captured = null;
 
-      // Capture attention weights for the target layer/head
-      let capturedAttn = null;
       for (let hd = 0; hd < H; hd++) {
         const hs = hd * headDim;
         const scores = Array.from({ length: T }, (_, i) =>
@@ -272,7 +281,6 @@ class HelloTransformer {
           })
         );
         const attnW = scores.map(row => this._softmax(row));
-        if (l === layer && hd === head) capturedAttn = attnW;
 
         for (let i = 0; i < T; i++) {
           for (let k = 0; k < headDim; k++) {
@@ -281,25 +289,32 @@ class HelloTransformer {
             attnOut[i][hs + k] += acc;
           }
         }
+
+        if (l === layer && hd === head) {
+          const cut = x => Array.from(x.slice(hs, hs + headDim));
+          captured = {
+            Q: Q.map(cut), K: K.map(cut), V: V.map(cut),
+            scores, weights: attnW,
+            out: attnOut.map(cut),
+            headDim, scale,
+          };
+        }
       }
+      if (l === layer) return captured;
 
       const projected = attnOut.map(x => this._matvec(outW, x));
       h = h.map((ht, t) => this._add(ht, projected[t]));
 
-      if (l < layer) {
-        const hn2 = h.map(x =>
-          this._layernorm(x, p[`${pfx}.ln2.weight`], p[`${pfx}.ln2.bias`])
-        );
-        const ff1W = p[`${pfx}.ff1.weight`], ff1B = p[`${pfx}.ff1.bias`];
-        const ff2W = p[`${pfx}.ff2.weight`], ff2B = p[`${pfx}.ff2.bias`];
-        const ffOut = hn2.map(x => {
-          const mid = this._relu(this._add(this._matvec(ff1W, x), ff1B));
-          return this._add(this._matvec(ff2W, mid), ff2B);
-        });
-        h = h.map((ht, t) => this._add(ht, ffOut[t]));
-      }
-
-      if (l === layer) return capturedAttn;
+      const hn2 = h.map(x =>
+        this._layernorm(x, p[`${pfx}.ln2.weight`], p[`${pfx}.ln2.bias`])
+      );
+      const ff1W = p[`${pfx}.ff1.weight`], ff1B = p[`${pfx}.ff1.bias`];
+      const ff2W = p[`${pfx}.ff2.weight`], ff2B = p[`${pfx}.ff2.bias`];
+      const ffOut = hn2.map(x => {
+        const mid = this._relu(this._add(this._matvec(ff1W, x), ff1B));
+        return this._add(this._matvec(ff2W, mid), ff2B);
+      });
+      h = h.map((ht, t) => this._add(ht, ffOut[t]));
     }
     return null;
   }

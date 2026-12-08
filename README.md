@@ -39,6 +39,11 @@ Type a prompt, click **Generate**, and watch the model stream characters.
 The page also shows a live **attention heatmap** so you can see exactly what
 the model attends to at each position.
 
+Below it, the **Query, Key, Value** explainer walks through one attention head
+step by step with the real trained weights: pick a character as the query, see
+its score against every key, the softmax weights (one row of the attention
+pattern), and the weighted sum of values the head outputs.
+
 ---
 
 ## Train locally
@@ -127,6 +132,7 @@ Key operations implemented in JS:
 | `forward(tokenIds)` | Full causal transformer pass |
 | `generateStream(prompt)` | Async generator — streams chars to the UI |
 | `attentionWeights(ids, layer, head)` | Returns T×T attention matrix for the heatmap |
+| `attentionDetails(ids, layer, head)` | Returns Q, K, V, scores, weights and output of one head |
 
 Weights are loaded once from `model/weights.json` (~1.5 MB) and cached.
 
