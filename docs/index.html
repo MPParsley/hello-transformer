@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Hello World Transformer</title>
+<meta name="claude:search" content="Browser demo of a tiny character-level transformer language model. Type a prompt to generate text, view an attention heatmap, and step through one attention head to see Query, Key and Value vectors, scores, softmax weights and the attention pattern. Dark GitHub-style interface." />
 <style>
   :root {
     --bg:       #0d1117;
@@ -227,6 +228,78 @@
     margin-top: .5rem;
   }
 
+
+  /* ── QKV explainer ─────────────────────────────────────────────────── */
+  :root { --q: #f0883e; --k: #3fb950; --v: #bc8cff; }
+  .qkv-concepts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: .7rem;
+    margin-bottom: 1.2rem;
+  }
+  .qkv-concept {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--c);
+    border-radius: var(--radius);
+    padding: .7rem .8rem;
+    font-size: .8rem;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  .qkv-concept b { display: block; color: var(--c); font-size: .95rem; margin-bottom: .25rem; }
+  .qkv-concept i { color: var(--text); font-style: normal; }
+  .qkv-formula {
+    font-family: "SFMono-Regular", Consolas, monospace;
+    font-size: .85rem;
+    text-align: center;
+    background: var(--bg);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    padding: .6rem;
+    margin-bottom: 1.2rem;
+  }
+  .qkv-formula .q { color: var(--q); } .qkv-formula .k { color: var(--k); }
+  .qkv-formula .v { color: var(--v); }
+  .qkv-tokens { display: flex; flex-wrap: wrap; gap: .25rem; margin: .4rem 0 1rem; }
+  .qkv-tok {
+    font-family: "SFMono-Regular", Consolas, monospace;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    min-width: 1.8rem;
+    padding: .3rem .4rem;
+    font-weight: 400;
+  }
+  .qkv-tok:hover { border-color: var(--q); }
+  .qkv-tok.sel { background: var(--q); color: var(--bg); border-color: var(--q); font-weight: 700; }
+  .qkv-tok.future { opacity: .35; }
+  .qkv-step { margin-bottom: 1.1rem; }
+  .qkv-step h3 { font-size: .85rem; font-weight: 600; margin-bottom: .45rem; }
+  .qkv-step h3 .n {
+    display: inline-block; width: 1.3rem; height: 1.3rem; line-height: 1.3rem;
+    text-align: center; border-radius: 50%; background: var(--border);
+    font-size: .75rem; margin-right: .35rem;
+  }
+  .qkv-step p.hint { color: var(--muted); font-size: .8rem; margin-bottom: .5rem; line-height: 1.45; }
+  .vec { display: inline-flex; gap: 1px; vertical-align: middle; }
+  .vec span { width: .62rem; height: 1rem; border-radius: 1px; display: inline-block; }
+  .qkv-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+  .qkv-table th {
+    text-align: left; color: var(--muted); font-weight: 500;
+    padding: .25rem .4rem; border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  .qkv-table td { padding: .2rem .4rem; white-space: nowrap; }
+  .qkv-table tr.masked td { opacity: .3; }
+  .qkv-table .ch { font-family: "SFMono-Regular", Consolas, monospace; color: var(--text); }
+  .qkv-table .num { font-family: "SFMono-Regular", Consolas, monospace; text-align: right; }
+  .wbar { display: inline-block; height: .7rem; background: var(--accent); border-radius: 2px; vertical-align: middle; }
+  .qkv-scroll { overflow-x: auto; }
+  .hm-row.sel .hm-label { color: var(--q); font-weight: 700; }
+  .hm-row.sel .hm-cell.live { outline: 1px solid var(--q); }
+  #qkv-pattern .hm-row { cursor: pointer; }
+
   footer {
     color: var(--muted);
     font-size: .8rem;
@@ -307,6 +380,55 @@
   <div id="heatmap-wrap"></div>
 </div>
 
+<!-- Q / K / V explainer -->
+<div class="card" id="qkv-card">
+  <h2>How attention works: Query, Key, Value</h2>
+  <p style="color:var(--muted);font-size:.85rem;margin-bottom:1rem;line-height:1.55">
+    Every character is turned into three small vectors by three learned weight matrices.
+    Think of a library: you walk in with a <b style="color:var(--q)">question</b>, scan the
+    <b style="color:var(--k)">labels</b> on the shelves, and take home the
+    <b style="color:var(--v)">contents</b> of the books whose labels match best.
+  </p>
+  <div class="qkv-concepts">
+    <div class="qkv-concept" style="--c:var(--q)"><b>Query&nbsp;q</b>
+      <i>"What am I looking for?"</i> The current character asks a question about its context.</div>
+    <div class="qkv-concept" style="--c:var(--k)"><b>Key&nbsp;k</b>
+      <i>"What do I offer?"</i> Each earlier character advertises what it contains, so queries can match it.</div>
+    <div class="qkv-concept" style="--c:var(--v)"><b>Value&nbsp;v</b>
+      <i>"What I'll hand over."</i> The information actually copied forward when a key is matched.</div>
+    <div class="qkv-concept" style="--c:var(--accent)"><b>Attention pattern</b>
+      <i>"How much to take from whom."</i> Softmax of query·key scores: one row of weights per character, summing to 1.</div>
+  </div>
+  <div class="qkv-formula">
+    output<sub>i</sub> = &Sigma;<sub>j&le;i</sub> softmax<sub>j</sub>(
+    <span class="q">q<sub>i</sub></span> &middot; <span class="k">k<sub>j</sub></span> / &radic;d )
+    &middot; <span class="v">v<sub>j</sub></span>
+  </div>
+
+  <div class="controls" style="margin-top:0">
+    <div class="control-group" style="flex:3">
+      <label for="qkv-text">Text (max 24 characters)</label>
+      <input type="text" id="qkv-text" maxlength="24" value="Hello, World!" />
+    </div>
+    <div>
+      <label>Layer</label>
+      <select id="qkv-layer"><option value="0">0</option><option value="1">1</option></select>
+    </div>
+    <div>
+      <label>Head</label>
+      <select id="qkv-head">
+        <option value="0">0</option><option value="1">1</option>
+        <option value="2">2</option><option value="3">3</option>
+      </select>
+    </div>
+  </div>
+
+  <label style="margin-top:1rem">Click a character to make it the <b style="color:var(--q)">query</b></label>
+  <div class="qkv-tokens" id="qkv-tokens"></div>
+
+  <div id="qkv-body"><p class="hint" style="color:var(--muted)">Loading model…</p></div>
+</div>
+
 <!-- Architecture info -->
 <div class="card">
   <h2>Model architecture</h2>
@@ -384,6 +506,7 @@ async function init() {
 
     btnGenerate.disabled = false;
     statusMsg.textContent = "Model ready.";
+    renderQKV();
   } catch (err) {
     badgeEl.className = "badge untrained";
     badgeEl.textContent = "✗ Failed to load weights";
@@ -493,6 +616,137 @@ hmHead.addEventListener("change", () => {
     renderHeatmap(promptEl.value);
   }
 });
+
+// ── Q / K / V explainer ──────────────────────────────────────────────────────
+const qkvText   = document.getElementById("qkv-text");
+const qkvLayer  = document.getElementById("qkv-layer");
+const qkvHead   = document.getElementById("qkv-head");
+const qkvTokens = document.getElementById("qkv-tokens");
+const qkvBody   = document.getElementById("qkv-body");
+let qkvSel = null;   // selected query position
+
+const show = c => (c === " " ? "·" : c === "\n" ? "↵" : c);
+const esc  = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/** Render a vector as a strip of cells: warm = positive, cool = negative. */
+function vecHTML(v, maxAbs) {
+  return '<span class="vec">' + v.map(x => {
+    const a = Math.min(1, Math.abs(x) / (maxAbs || 1));
+    const col = x >= 0 ? `rgba(248,81,73,${a.toFixed(2)})` : `rgba(88,166,255,${a.toFixed(2)})`;
+    return `<span style="background:${col}" title="${x.toFixed(3)}"></span>`;
+  }).join("") + "</span>";
+}
+const maxAbsOf = vs => Math.max(1e-6, ...vs.flat().map(Math.abs));
+
+function renderQKV() {
+  if (!model) return;
+  const ids = model.encode(qkvText.value || " ").slice(0, 24);
+  const chars = ids.map(id => model.idxToChar[id]);
+  const T = ids.length;
+  if (qkvSel === null || qkvSel >= T) qkvSel = T - 1;
+  const i = qkvSel;
+
+  const d = model.attentionDetails(ids, +qkvLayer.value, +qkvHead.value);
+  const mQ = maxAbsOf(d.Q), mK = maxAbsOf(d.K), mV = maxAbsOf(d.V), mO = maxAbsOf(d.out);
+
+  // Token strip
+  qkvTokens.innerHTML = "";
+  chars.forEach((c, j) => {
+    const b = document.createElement("button");
+    b.className = "qkv-tok" + (j === i ? " sel" : j > i ? " future" : "");
+    b.textContent = show(c);
+    b.title = `position ${j}`;
+    b.onclick = () => { qkvSel = j; renderQKV(); };
+    qkvTokens.appendChild(b);
+  });
+
+  const qc = esc(show(chars[i]));
+  const w = d.weights[i];
+  const top = w.map((x, j) => [x, j]).filter(([, j]) => j <= i).sort((a, b) => b[0] - a[0])[0];
+
+  let rows = "";
+  for (let j = 0; j < T; j++) {
+    const masked = j > i;
+    rows += `<tr class="${masked ? "masked" : ""}">
+      <td class="num" style="color:var(--muted)">${j}</td>
+      <td class="ch">${esc(show(chars[j]))}</td>
+      <td>${vecHTML(d.K[j], mK)}</td>
+      <td class="num">${masked ? "masked" : d.scores[i][j].toFixed(2)}</td>
+      <td class="num">${masked ? "0" : w[j].toFixed(3)}</td>
+      <td><span class="wbar" style="width:${(w[j] * 80).toFixed(1)}px"></span></td>
+      <td>${vecHTML(d.V[j], mV)}</td>
+    </tr>`;
+  }
+
+  qkvBody.innerHTML = `
+    <div class="qkv-step">
+      <h3><span class="n">1</span>The <span style="color:var(--q)">query</span> of
+        <span class="ch" style="font-family:monospace">'${qc}'</span> (position ${i})</h3>
+      <p class="hint">A ${d.headDim}-number vector: <code>q = x · W<sub>Q</sub></code>.
+        Red cells are positive, blue negative. Hover a cell for its value.</p>
+      ${vecHTML(d.Q[i], mQ)}
+    </div>
+
+    <div class="qkv-step">
+      <h3><span class="n">2</span>Compare it with every <span style="color:var(--k)">key</span>,
+        softmax the scores, then mix the <span style="color:var(--v)">values</span></h3>
+      <p class="hint">score = q·k / &radic;${d.headDim}. Characters after position ${i} are
+        <b>masked</b> (the model may not peek at the future). Softmax turns the scores into
+        weights that sum to 1 — that row is the attention pattern.</p>
+      <div class="qkv-scroll"><table class="qkv-table">
+        <tr><th>#</th><th>char</th><th style="color:var(--k)">key k<sub>j</sub></th>
+            <th>score</th><th>weight</th><th></th><th style="color:var(--v)">value v<sub>j</sub></th></tr>
+        ${rows}
+      </table></div>
+    </div>
+
+    <div class="qkv-step">
+      <h3><span class="n">3</span>Output = weighted sum of values</h3>
+      <p class="hint">'${qc}' takes ${(top[0] * 100).toFixed(0)}% of its information from
+        '${esc(show(chars[top[1]]))}' (position ${top[1]}). This vector is what the head
+        passes on to the rest of the network.</p>
+      ${vecHTML(d.out[i], mO)}
+    </div>
+
+    <div class="qkv-step">
+      <h3><span class="n">4</span>The full attention pattern</h3>
+      <p class="hint">Repeat steps 1–3 for every character and stack the weight rows:
+        row = query, column = key. The triangle shape is the causal mask.
+        Click a row to inspect it above.</p>
+      <div id="qkv-pattern" class="qkv-scroll" style="font-family:monospace;font-size:.75rem"></div>
+    </div>`;
+
+  // Pattern grid (reuses heatmap styles)
+  const pat = document.getElementById("qkv-pattern");
+  const col = document.createElement("div");
+  col.className = "hm-col-labels";
+  chars.forEach(c => {
+    const e = document.createElement("div");
+    e.className = "hm-col-label"; e.textContent = show(c); col.appendChild(e);
+  });
+  pat.appendChild(col);
+  d.weights.forEach((row, r) => {
+    const re = document.createElement("div");
+    re.className = "hm-row" + (r === i ? " sel" : "");
+    re.style.marginTop = ".1rem";
+    re.onclick = () => { qkvSel = r; renderQKV(); };
+    const lb = document.createElement("div");
+    lb.className = "hm-label"; lb.textContent = show(chars[r]); re.appendChild(lb);
+    row.forEach((val, j) => {
+      const c = document.createElement("div");
+      c.className = "hm-cell" + (j <= r ? " live" : "");
+      c.style.background = j > r ? "transparent" : `rgba(88,166,255,${val.toFixed(3)})`;
+      c.style.border = j > r ? "1px dashed var(--border)" : "none";
+      c.title = `query '${show(chars[r])}' → key '${show(chars[j])}': ${val.toFixed(3)}`;
+      re.appendChild(c);
+    });
+    pat.appendChild(re);
+  });
+}
+
+qkvText.addEventListener("input", () => { qkvSel = null; renderQKV(); });
+qkvLayer.addEventListener("change", renderQKV);
+qkvHead.addEventListener("change", renderQKV);
 </script>
 </body>
 </html>
